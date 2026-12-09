@@ -19,6 +19,7 @@
 
 #include "audio_driver.h"
 #include "audio_agc.h"
+#include "audio_nr.h"
 #include "cw_decoder.h"
 
 #include "ui_spectrum.h"
@@ -142,6 +143,12 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt16, EEPROM_STEP_SIZE_CONFIG,&ts.freq_step_config,0,0,255},
     { ConfigEntry_UInt8, EEPROM_DSP_MODE,&ts.dsp.active,0,0,255},
 	{ ConfigEntry_UInt8, EEPROM_DSP_NR_STRENGTH,&ts.dsp.nr_strength,DSP_NR_STRENGTH_DEFAULT,0, DSP_NR_STRENGTH_MAX},
+#ifdef USE_ALTERNATE_NR
+	// these are signed values whose range does not include -1 (value of an unused EEPROM location), so the defaults are loaded for new locations
+	{ ConfigEntry_Int16, EEPROM_NR_SMOOTH_THRESHOLD,&NR2.power_threshold_int,NR_SMOOTH_THRESH_DEFAULT,NR_SMOOTH_THRESH_MIN,NR_SMOOTH_THRESH_MAX},
+	{ ConfigEntry_Int16, EEPROM_NR_SMOOTH_WIDTH,&NR2.width,NR_SMOOTH_WIDTH_DEFAULT,NR_SMOOTH_WIDTH_MIN,NR_SMOOTH_WIDTH_MAX},
+	{ ConfigEntry_Int16, EEPROM_NR_ASNR,&NR2.asnr,NR_ASNR_DEFAULT,NR_ASNR_MIN,NR_ASNR_MAX},
+#endif
 
 #ifdef OBSOLETE_NR
 	{ ConfigEntry_UInt32_16, EEPROM_DSP_NR_DECOR_BUFLEN,&ts.dsp.nr_delaybuf_len,DSP_NR_BUFLEN_DEFAULT, DSP_NR_BUFLEN_MIN, DSP_NR_BUFLEN_MAX},

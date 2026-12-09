@@ -3690,20 +3690,10 @@ static void UiDriver_CheckEncoderTwo()
 				case ENC_TWO_MODE_NR:
 					if (is_dsp_nr())        // only allow adjustment if DSP NR is active
 					{	//
-				    	uint8_t nr_step = DSP_NR_STRENGTH_STEP;
-				    	if(ts.dsp.nr_strength >= 190 || ts.dsp.nr_strength <= 10)
-				    	{
-				    		nr_step = 1;
-				    	}
-						ts.dsp.nr_strength = change_and_limit_uint(ts.dsp.nr_strength,pot_diff_step * nr_step,DSP_NR_STRENGTH_MIN,DSP_NR_STRENGTH_MAX);
-			        	if(ts.dsp.nr_strength == 189)
-			        	{
-			        		ts.dsp.nr_strength = 185;
-			        	}
-			        	if(ts.dsp.nr_strength == 11)
-			        	{
-			        		ts.dsp.nr_strength = 15;
-			        	}
+				    	// the strength is shown and adjusted as 1...20, internally it is 10...200
+				    	uint32_t nr_ui = DSP_NR_STRENGTH_TO_UI(ts.dsp.nr_strength);
+				    	nr_ui = change_and_limit_uint(nr_ui,pot_diff_step,DSP_NR_STRENGTH_UI_MIN,DSP_NR_STRENGTH_UI_MAX);
+				    	ts.dsp.nr_strength = nr_ui * DSP_NR_STRENGTH_UI_DIV;
 
 						// this causes considerable noise
 						//AudioDriver_SetRxAudioProcessing(ts.dmod_mode, false);
@@ -4185,7 +4175,7 @@ static void UiDriver_DisplayDSPMode(bool encoder_active)
 		break;
 	case DSP_NR_ENABLE:
 		txt[0] = "NR";
-		snprintf(val_txt,7,"%5u", ts.dsp.nr_strength);
+		snprintf(val_txt,7,"%5u", (unsigned int)DSP_NR_STRENGTH_TO_UI(ts.dsp.nr_strength));
 		txt[1] = val_txt;
 		txt_is_value = true;
 		break;
@@ -4194,7 +4184,7 @@ static void UiDriver_DisplayDSPMode(bool encoder_active)
 		break;
 	case DSP_NOTCH_ENABLE|DSP_NR_ENABLE:
 	txt[0] = "NR+NOTC";
-	snprintf(val_txt,7,"%5u", ts.dsp.nr_strength);
+	snprintf(val_txt,7,"%5u", (unsigned int)DSP_NR_STRENGTH_TO_UI(ts.dsp.nr_strength));
 	txt[1] = val_txt;
 	txt_is_value = true;
 	break;

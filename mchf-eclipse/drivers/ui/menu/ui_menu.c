@@ -761,7 +761,6 @@ void UiMenu_UpdateItem(uint16_t select, MenuProcessingMode_t mode, int pos, int 
 
     const char* txt_ptr = NULL;
     uint32_t clr = *clr_ptr;
-	uint8_t nr_step;
 
     // case statement local variables defined for convenience here
     bool var_change = false;
@@ -786,27 +785,20 @@ void UiMenu_UpdateItem(uint16_t select, MenuProcessingMode_t mode, int pos, int 
     switch(select)          //  DSP_NR_STRENGTH_MAX
     {
     case MENU_DSP_NR_STRENGTH:  // DSP Noise reduction strength
-    	nr_step = DSP_NR_STRENGTH_STEP;
-    	if(ts.dsp.nr_strength >= 190 || ts.dsp.nr_strength <= 10)
+    	// shown as 1...20, internally 10...200 (steps of 10)
+    	if(var != 0)
     	{
-    		nr_step = 1;
+    		// a stored value which is not a multiple of 10 is aligned to the displayed scale on the first change
+    		ts.dsp.nr_strength = DSP_NR_STRENGTH_TO_UI(ts.dsp.nr_strength) * DSP_NR_STRENGTH_UI_DIV;
     	}
         var_change = UiDriverMenuItemChangeUInt8(var, mode, &ts.dsp.nr_strength,
-                                              DSP_NR_STRENGTH_MIN,
+                                              DSP_NR_STRENGTH_UI_MIN * DSP_NR_STRENGTH_UI_DIV,
                                               DSP_NR_STRENGTH_MAX,
                                               DSP_NR_STRENGTH_DEFAULT,
-											  nr_step
+											  DSP_NR_STRENGTH_UI_DIV
                                              );
         if(var_change)
         {
-        	if(ts.dsp.nr_strength == 189)
-        	{
-        		ts.dsp.nr_strength = 185;
-        	}
-        	if(ts.dsp.nr_strength == 11)
-        	{
-        		ts.dsp.nr_strength = 15;
-        	}
         	// did it change?
             if(ts.dsp.active & DSP_NR_ENABLE)   // only change if DSP active
             {
@@ -832,7 +824,7 @@ void UiMenu_UpdateItem(uint16_t select, MenuProcessingMode_t mode, int pos, int 
         }
 #endif
         //
-        snprintf(options,32, "  %u", ts.dsp.nr_strength);
+        snprintf(options,32, "  %u", (unsigned int)DSP_NR_STRENGTH_TO_UI(ts.dsp.nr_strength));
         break;
     case MENU_AM_DISABLE: // AM mode enable/disable
         UiMenu_HandleDemodModeDisable(var, mode, options, &clr, DEMOD_AM_DISABLE);
@@ -4056,9 +4048,9 @@ void UiMenu_UpdateItem(uint16_t select, MenuProcessingMode_t mode, int pos, int 
 
             case MENU_DEBUG_NR_ASNR:
              var_change = UiDriverMenuItemChangeInt16(var, mode, &NR2.asnr,
-                                                   2,
-                                                   30,
-                                                   30,
+                                                   NR_ASNR_MIN,
+                                                   NR_ASNR_MAX,
+                                                   NR_ASNR_DEFAULT,
                                                    1);
              if(var_change)      // did something change?
              {
@@ -4070,9 +4062,9 @@ void UiMenu_UpdateItem(uint16_t select, MenuProcessingMode_t mode, int pos, int 
 
         case MENU_DEBUG_NR_GAIN_SMOOTH_WIDTH:
         var_change = UiDriverMenuItemChangeInt16(var, mode, &NR2.width,
-                                              1,
-                                              5,
-                                              4,
+                                              NR_SMOOTH_WIDTH_MIN,
+                                              NR_SMOOTH_WIDTH_MAX,
+                                              NR_SMOOTH_WIDTH_DEFAULT,
                                               1);
         if(var_change)      // did something change?
         {
@@ -4083,10 +4075,10 @@ void UiMenu_UpdateItem(uint16_t select, MenuProcessingMode_t mode, int pos, int 
 
         case MENU_DEBUG_NR_GAIN_SMOOTH_THRESHOLD:
                 var_change = UiDriverMenuItemChangeInt16(var, mode, &NR2.power_threshold_int,
-                                                      10,
-                                                      100,
-                                                      40,
-                                                      5);
+                                                      NR_SMOOTH_THRESH_MIN,
+                                                      NR_SMOOTH_THRESH_MAX,
+                                                      NR_SMOOTH_THRESH_DEFAULT,
+                                                      NR_SMOOTH_THRESH_STEP);
                 if(var_change)      // did something change?
                 {
                 	//nr_params.first_time = 1;

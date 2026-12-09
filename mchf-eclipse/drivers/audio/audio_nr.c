@@ -89,9 +89,10 @@ void NR_Init()
     nr_params.NR_decimation_enable = true;
     nr_params.fft_256_enable = true;
     ts.special_functions_enabled = 0;
-    NR2.width = 4;
-    NR2.power_threshold = 0.40;
-    NR2.asnr = 30;
+    NR2.width = NR_SMOOTH_WIDTH_DEFAULT;
+    NR2.power_threshold_int = NR_SMOOTH_THRESH_DEFAULT; // was never initialised before (= 0, smoothing was off after power on)
+    NR2.power_threshold = (float32_t)NR2.power_threshold_int / 100.0;
+    NR2.asnr = NR_ASNR_DEFAULT;
 
     // TODO: Decide to through out these unused parameters
     //  nr_params.gain_smooth_enable = false;
@@ -1862,7 +1863,7 @@ void spectral_noise_reduction_3 (float* in_buffer)
     float32_t NR_sample_rate = nr_params.NR_decimation_active? 6000.0: 12000.0;
 
     static uint8_t NR_init_counter = 0;
-    uint8_t VAD_low=0;
+    uint8_t VAD_low=1; // must be >= 1: bin 0 has no mirror bin (see final spectral weighting)
     uint8_t VAD_high=63;
 
     float32_t lf_freq = (offset - width/2) / (NR_sample_rate / nr_params.NR_FFT_L); // bin BW is 93.75Hz [12000Hz / 128 bins]
@@ -1881,15 +1882,35 @@ void spectral_noise_reduction_3 (float* in_buffer)
     //NR2.ax = 0.9276; 		//expf(-tinc / tax);
     //NR2.ap = 0.9655; 		//expf(-tinc / tap);
 
-    // for 6ksps and FFT256
-    NR2.ax = 0.7405;
-    NR2.ap = 0.8691;
+    // smoothing coefficients depend on the frame time (FFT256, half overlapping):
+    // 21.3ms at 6ksps (decimated NR input) and 10.7ms at 12ksps (see table below)
+    if (nr_params.NR_decimation_active)
+    {
+        NR2.ax = 0.7405;
+        NR2.ap = 0.8691;
+    }
+    else
+    {
+        NR2.ax = 0.8605;
+        NR2.ap = 0.9322;
+    }
     //NR2.xih1 = 31.62; 		//powf(10, (float32_t)NR2.asnr / 10.0);
     NR2.xih1 = pow10f((float32_t)NR2.asnr / 10.0);
     NR2.xih1r = 1.0 / (1.0 + NR2.xih1) - 1.0;
     NR2.pfac= (1.0 / pspri - 1.0) * (1.0 + NR2.xih1);
     NR2.snr_prio_min = 0.001; 			//powf(10, - (float32_t)NR2.snr_prio_min_int / 10.0);  //range should be down to -30dB min
     NR2.power_threshold = (float32_t)(NR2.power_threshold_int)/100.0;
+
+    // Anti "musical noise" measures (the robotic / chirping sound of spectral subtraction):
+    // 1. the a priori SNR estimate (decision directed, alpha) is never allowed to be too "forgetful",
+    //    a small alpha makes single noise peaks show up as short tones. The NR strength is
+    //    therefore not only alpha anymore (see 3.)
+    // 2. the bin gains are limited to <= 1.0, a gain > 1 amplifies single noise peaks
+    // 3. the bin gains are limited from below. The limit depends on the NR strength setting:
+    //    -5dB (strength 1) ... -20dB (strength >= 160), so a low strength is really "mild"
+    const float32_t nr_alpha = fmaxf(nr_params.alpha, 0.95f);
+    const float32_t nr_strength_lim = fminf((float32_t)ts.dsp.nr_strength, 160.0f);
+    const float32_t nr_gain_min = powf(10.0f, -(5.0f + 15.0f * nr_strength_lim / 160.0f) / 20.0f);
     static float32_t pslp[NR_FFT_SIZE];
     static float32_t xt[NR_FFT_SIZE];
     float32_t xtr;
@@ -2030,35 +2051,42 @@ else
             {
                 NR.SNR_post[bindx] = fmax(fmin(NR2.X[bindx][0] / xt[bindx],1000.0), NR2.snr_prio_min); // limited to +30 /-15 dB, might be still too much of reduction, let's try it?
 
-                NR.SNR_prio[bindx] = fmax(nr_params.alpha * NR.Hk_old[bindx] + (1.0 - nr_params.alpha) * fmax(NR.SNR_post[bindx] - 1.0, 0.0), 0.0);
+                NR.SNR_prio[bindx] = fmax(nr_alpha * NR.Hk_old[bindx] + (1.0 - nr_alpha) * fmax(NR.SNR_post[bindx] - 1.0, 0.0), 0.0);
             }
 
-            VAD_low = (int)lf_freq;
+            // bin range of the filter passband, calculated and limited using int
+            // (a negative value, e.g. for filters with offset 0, must not wrap around in a uint8_t)
+            int vad_low = (int)lf_freq;
+            int vad_high = (int)uf_freq;
 
-            VAD_high = (int)uf_freq;
-
-            if(VAD_low == VAD_high)
+            if(vad_low == vad_high)
             {
-                VAD_high++;
+                vad_high++;
             }
-            if(VAD_low < 1)
+            if(vad_low < 1)
             {
-                VAD_low = 1;
+                vad_low = 1;
             }
             else
-                if(VAD_low > nr_params.NR_FFT_L / 2 - 2)
+                if(vad_low > nr_params.NR_FFT_L / 2 - 2)
                 {
-                    VAD_low = nr_params.NR_FFT_L / 2 - 2;
+                    vad_low = nr_params.NR_FFT_L / 2 - 2;
                 }
-            if(VAD_high < 1)
+            if(vad_high < 1)
             {
-                VAD_high = 1;
+                vad_high = 1;
             }
             else
-                if(VAD_high > nr_params.NR_FFT_L / 2)
+                if(vad_high > nr_params.NR_FFT_L / 2)
                 {
-                    VAD_high = nr_params.NR_FFT_L / 2;
+                    vad_high = nr_params.NR_FFT_L / 2;
                 }
+            if(vad_high <= vad_low)
+            {
+                vad_high = vad_low + 1;
+            }
+            VAD_low = vad_low;
+            VAD_high = vad_high;
 
 
             // 4    calculate v = SNRprio(n, bin[i]) / (SNRprio(n, bin[i]) + 1) * SNRpost(n, bin[i]) (eq. 12 of Schmitt et al. 2002, eq. 9 of Romanin et al. 2009)
@@ -2068,7 +2096,7 @@ else
             {
                 float32_t v = NR.SNR_prio[bindx] * NR.SNR_post[bindx] / (1.0 + NR.SNR_prio[bindx]);
 
-                NR2.Hk[bindx] = fmax(1.0 / NR.SNR_post[bindx] * sqrtf((0.7212 * v + v * v)),0.001); //limit HK's to 0.001'
+                NR2.Hk[bindx] = fminf(fmaxf(1.0 / NR.SNR_post[bindx] * sqrtf((0.7212 * v + v * v)), nr_gain_min), 1.0f); // limit HK's to nr_gain_min ... 1.0
 
                 NR.Hk_old[bindx] = NR.SNR_post[bindx] * NR2.Hk[bindx] * NR2.Hk[bindx]; //
 
@@ -2087,7 +2115,7 @@ else
                 NR2.post_power += NR2.Hk[bindx] * NR2.Hk[bindx]  * NR2.X[bindx][0];
             }
 
-            NR2.power_ratio = NR2.post_power / NR2.pre_power;
+            NR2.power_ratio = (NR2.pre_power > 1.0e-20f) ? NR2.post_power / NR2.pre_power : 1.0;
             if (NR2.power_ratio > NR2.power_threshold)
             {
                 NR2.power_ratio = 1.0;
@@ -2096,6 +2124,18 @@ else
             else
             {
                 NR2.NN = 1 + 2 * (int)(0.5 + NR2.width * (1.0 - NR2.power_ratio / NR2.power_threshold));
+            }
+            {
+                // the smoothing window must fit twice into the passband (edge treatment below), always odd
+                int max_nn = (VAD_high - VAD_low) / 2;
+                if (max_nn < 1)
+                {
+                    max_nn = 1;
+                }
+                if (NR2.NN > max_nn)
+                {
+                    NR2.NN = (max_nn & 1) ? max_nn : max_nn - 1;
+                }
             }
 
             for(int bindx = VAD_low + NR2.NN/2; bindx < VAD_high - NR2.NN/2; bindx++)
@@ -2149,8 +2189,9 @@ else
         {
             NR.FFT_buffer[bindx * 2] = 						NR.FFT_buffer [bindx * 2] * NR2.Hk[bindx]; // real part
             NR.FFT_buffer[bindx * 2 + 1] = 					NR.FFT_buffer [bindx * 2 + 1] * NR2.Hk[bindx]; // imag part
-            NR.FFT_buffer[nr_params.NR_FFT_L * 2 - bindx * 2 - 2] = 	NR.FFT_buffer[nr_params.NR_FFT_L * 2 - bindx * 2 - 2] * NR2.Hk[bindx]; // real part conjugate symmetric
-            NR.FFT_buffer[nr_params.NR_FFT_L * 2 - bindx * 2 - 1] = 	NR.FFT_buffer[nr_params.NR_FFT_L * 2 - bindx * 2 - 1] * NR2.Hk[bindx]; // imag part conjugate symmetric
+            // bin k is mirrored to bin (L - k): float index 2 * (L - k), valid since VAD_low >= 1
+            NR.FFT_buffer[nr_params.NR_FFT_L * 2 - bindx * 2] = 	NR.FFT_buffer[nr_params.NR_FFT_L * 2 - bindx * 2] * NR2.Hk[bindx]; // real part conjugate symmetric
+            NR.FFT_buffer[nr_params.NR_FFT_L * 2 - bindx * 2 + 1] = 	NR.FFT_buffer[nr_params.NR_FFT_L * 2 - bindx * 2 + 1] * NR2.Hk[bindx]; // imag part conjugate symmetric
             //                  NR.FFT_buffer[bindx * 2] = NR.FFT_buffer [bindx * 2] * NR2.Hk[bindx] * NR2.long_tone_gain[bindx]; // real part
             //                  NR.FFT_buffer[bindx * 2 + 1] = NR.FFT_buffer [bindx * 2 + 1] * NR2.Hk[bindx] * NR2.long_tone_gain[bindx]; // imag part
             //                  NR.FFT_buffer[nr_params.NR_FFT_L * 2 - bindx * 2 - 2] = NR.FFT_buffer[nr_params.NR_FFT_L * 2 - bindx * 2 - 2] * NR2.Hk[bindx] * NR2.long_tone_gain[bindx]; // real part conjugate symmetric

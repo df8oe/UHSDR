@@ -81,6 +81,19 @@ typedef struct NoiseReduction2 // declaration
 
 extern NoiseReduction2  NR2; // declaration, definition is in audio_nr.c
 
+// defaults and limits of the user adjustable spectral NR parameters (Debug/Exper. Settings menu).
+// all three are stored in the configuration memory (EEPROM)
+#define NR_ASNR_MIN                 2
+#define NR_ASNR_MAX                 30
+#define NR_ASNR_DEFAULT             15      // active SNR in dB
+#define NR_SMOOTH_WIDTH_MIN         1
+#define NR_SMOOTH_WIDTH_MAX         5
+#define NR_SMOOTH_WIDTH_DEFAULT     5       // max. half width (in bins) of the gain smoothing window
+#define NR_SMOOTH_THRESH_MIN        10
+#define NR_SMOOTH_THRESH_MAX        200     // in percent, > 100 means: gain smoothing is never completely switched off
+#define NR_SMOOTH_THRESH_DEFAULT    100
+#define NR_SMOOTH_THRESH_STEP       5
+
 typedef struct
 {
     bool enable; // enable spectral noise reduction

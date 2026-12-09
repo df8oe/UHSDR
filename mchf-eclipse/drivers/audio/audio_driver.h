@@ -476,6 +476,13 @@ extern uint32_t fm_tone_burst_freq[FM_TONE_BURST_MAX+1];
 #define	DSP_NR_STRENGTH_MAX		200	// Maximum menu setting for DSP "Strength"
 #define DSP_NR_STRENGTH_STEP	5
 #define	DSP_NR_STRENGTH_DEFAULT	160	// Default setting
+// The user sees the NR strength divided by 10 (1...20), internally (EEPROM, alpha calculation) the
+// value stays 10...200 so existing configurations remain valid.
+#define DSP_NR_STRENGTH_UI_DIV	10
+#define DSP_NR_STRENGTH_UI_MIN	1
+#define DSP_NR_STRENGTH_UI_MAX	(DSP_NR_STRENGTH_MAX / DSP_NR_STRENGTH_UI_DIV)
+// strength as shown to the user, rounded to nearest and never below the minimum
+#define DSP_NR_STRENGTH_TO_UI(s)	(((((uint32_t)(s)) + DSP_NR_STRENGTH_UI_DIV / 2) / DSP_NR_STRENGTH_UI_DIV) < DSP_NR_STRENGTH_UI_MIN ? DSP_NR_STRENGTH_UI_MIN : ((((uint32_t)(s)) + DSP_NR_STRENGTH_UI_DIV / 2) / DSP_NR_STRENGTH_UI_DIV))
 
 #ifdef USE_LMS_AUTONOTCH
 //
